@@ -144,6 +144,20 @@ class TelegramIntermediatePreferenceTests(unittest.TestCase):
 
         self.assertFalse(existing["intermediates_enabled"])
         self.assertFalse(created["intermediates_enabled"])
+        self.assertIsNone(existing["model"])
+        self.assertIsNone(created["model"])
+
+    def test_chat_model_preference_preserves_legacy_intermediate_setting(self):
+        with open(chat_preferences.CHAT_PREFERENCES_PATH, "w", encoding="utf-8") as file:
+            file.write('{"123": true, "456": false}')
+
+        self.assertTrue(chat_preferences.intermediates_enabled(123))
+        self.assertIsNone(chat_preferences.selected_model(123))
+
+        chat_preferences.set_selected_model(123, "example/model#fast")
+
+        self.assertTrue(chat_preferences.intermediates_enabled(123))
+        self.assertEqual(chat_preferences.selected_model(123), "example/model#fast")
 
     def test_command_is_local_and_changes_only_future_request_snapshots(self):
         active, _ = request_store.create(

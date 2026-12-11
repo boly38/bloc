@@ -22,6 +22,7 @@ from .telegram.request_presentation import RequestPresentation
 from .bridge_config import (
     ALLOWED,
     HEALTH_OPPER_ENABLED,
+    MODEL,
     OC,
     OPENCODE_HTTP_TIMEOUT_SECONDS,
     OPENCODE_STATUS_TIMEOUT_SECONDS,
@@ -58,18 +59,22 @@ def _request_presentation(reference, chat_id=None, acknowledgement_id=None):
             if chat_id is not None and str(presentation.chat_id) != str(chat_id):
                 return None
             return presentation
-        if chat_id is None or acknowledgement_id is None:
-            request = request_store.get(reference)
-            if request is not None:
-                if request.get("state") in request_store.TERMINAL_STATES:
-                    return None
-                chat_id = request.get("chat_id") if chat_id is None else chat_id
-                acknowledgement_id = (
-                    request.get("acknowledgement_id") if acknowledgement_id is None else acknowledgement_id
-                )
+        request = request_store.get(reference)
+        if request is not None:
+            if (
+                (chat_id is None or acknowledgement_id is None)
+                and request.get("state") in request_store.TERMINAL_STATES
+            ):
+                return None
+            chat_id = request.get("chat_id") if chat_id is None else chat_id
+            acknowledgement_id = (
+                request.get("acknowledgement_id") if acknowledgement_id is None else acknowledgement_id
+            )
         if chat_id is None or acknowledgement_id is None:
             return None
         presentation = RequestPresentation(chat_id, acknowledgement_id, reference)
+        if request is not None:
+            presentation.set_selected_model(request.get("model"))
         _REQUEST_PRESENTATIONS[reference] = presentation
         _prune_request_presentations()
         return presentation
@@ -95,11 +100,14 @@ def _prune_request_presentations():
 
 
 def _request_presentation_for_request(request):
-    return _request_presentation(
+    presentation = _request_presentation(
         request["reference"],
         request.get("chat_id"),
         request.get("acknowledgement_id"),
     )
+    if presentation is not None:
+        presentation.set_selected_model(request.get("model"))
+    return presentation
 
 
 def _edit_request_presentation(presentation):
@@ -786,6 +794,10 @@ def authorized_response(chat_id, prompt, sessions):
         if not session_id:
             return "No OpenCode session or cost data yet."
         return cost_reporting.cost_report(session_id)
+    if command == "/models":
+        return models_response(prompt)
+    if command == "/model":
+        return model_command_response(chat_id, prompt)
     if command == "/status":
         try:
             reference = _control_reference(prompt, command)
@@ -828,6 +840,8 @@ def help_response():
             "/new — start a new session; the previous session is kept",
             "/health — check bridge, OpenCode API, session, and optional provider reachability",
             "/cost — show cost and usage for this chat's current session",
+            "/models — list models available from OpenCode",
+            "/model [provider/model#variant|reset] — show, select, or reset this chat's model",
             "/status [reference] — inspect the active or a previous request",
             "/abort — stop the active request; alias for /cancel",
             "/cancel [reference] — stop the active request or one identified by reference",
@@ -894,6 +908,67 @@ def health_response(chat_id, sessions):
         else "Opper API: not checked (disabled)"
     )
     return "\n".join(lines)
+
+
+def _model_choices():
+    """Fetch and index the current OpenCode model snapshot without caching it."""
+    choices = {}
+    for model in opencode_api.available_models(timeout=OPENCODE_STATUS_TIMEOUT_SECONDS):
+        provider = model["providerID"]
+        model_id = model["modelID"]
+        base = f"{provider}/{model_id}"
+        choices[base] = model
+        for variant in model["variants"]:
+            choices[f"{base}#{variant}"] = model
+    return choices
+
+
+def _model_list_unavailable():
+    return "OpenCode's model list is unavailable. Please try again later."
+
+
+def models_response(prompt):
+    """List the current OpenCode models; never fall back to a cached catalogue."""
+    if len(prompt.split()) != 1:
+        return "Usage: /models"
+    try:
+        choices = _model_choices()
+    except Exception:
+        return _model_list_unavailable()
+    if not choices:
+        return "OpenCode currently reports no available chat models."
+    lines = ["Models available in OpenCode:"]
+    lines.extend(f"- `{model}`" for model in choices)
+    return "\n".join(lines)
+
+
+def model_command_response(chat_id, prompt):
+    """Show, set, or reset the per-chat model preference."""
+    words = prompt.split(maxsplit=1)
+    if len(words) == 1:
+        selected = chat_preferences.selected_model(chat_id)
+        if selected:
+            return f"This chat's selected model is `{selected}`."
+        if MODEL:
+            return f"This chat uses the configured default model `{MODEL}`."
+        return "This chat has no model override and uses OpenCode's default model."
+
+    arguments = words[1].split()
+    if len(arguments) != 1:
+        return "Usage: /model [provider/model#variant|reset]"
+    target = arguments[0]
+    if target.lower() == "reset":
+        chat_preferences.set_selected_model(chat_id, None)
+        return "Model selection reset; subsequent requests will use OPENCODE_MODEL or OpenCode's default."
+
+    try:
+        choices = _model_choices()
+    except Exception:
+        return _model_list_unavailable()
+    if target not in choices:
+        return "That model is not currently available in OpenCode. Use /models to see available choices."
+    chat_preferences.set_selected_model(chat_id, target)
+    return f"Selected `{target}` for this chat's subsequent requests."
 
 
 def send(chat_id, text, reply_markup=None, *, intermediate=False):
@@ -1157,6 +1232,8 @@ def _request_worker(chat_id, prompt, sessions, update_id, reference, acknowledge
                 if stored is not None and bool(stored.get("intermediates_enabled"))
                 else {}
             )
+            if not resume:
+                exchange_options["model"] = stored.get("model") if stored is not None else None
             command = _command_name(prompt) if prompt is not None else None
             if command is None:
                 exchange_options["model_update"] = model_update
@@ -1750,16 +1827,20 @@ def _acknowledge_and_enqueue(chat_id, prompt, sessions, update_id):
         return
 
     # Record the update before Telegram I/O so redelivery cannot enqueue it twice.
+    selected_model = chat_preferences.selected_model(chat_id)
+    request_model = selected_model if selected_model is not None else MODEL
     _, created = request_store.create(
         reference,
         chat_id,
         update_id,
         intermediates_enabled=chat_preferences.intermediates_enabled(chat_id),
+        model=request_model,
     )
     if not created:
         return
     started = time.monotonic()
     presentation = RequestPresentation(chat_id, None, reference)
+    presentation.set_selected_model(request_model)
     acknowledgement_text, acknowledgement_markup = presentation.edit_payload()
     try:
         # Acknowledge before queuing so users get an immediate response.
