@@ -85,6 +85,45 @@ def session_details(session_id, timeout=None):
     return _data(http(_session_url(session_id), timeout=timeout), dict, "session")
 
 
+def available_models(timeout=None):
+    """Return enabled chat models and their variants from OpenCode's current snapshot."""
+    models = _data(http(f"{OC}/api/model", timeout=timeout), list, "model list")
+    result = []
+    for model in models:
+        if not isinstance(model, dict):
+            raise RuntimeError("OpenCode returned an invalid model list")
+        provider = model.get("providerID")
+        model_id = model.get("modelID")
+        enabled = model.get("enabled")
+        variants = model.get("variants")
+        if (
+            not isinstance(provider, str)
+            or not provider
+            or not isinstance(model_id, str)
+            or not model_id
+            or type(enabled) is not bool
+            or not isinstance(variants, list)
+        ):
+            raise RuntimeError("OpenCode returned an invalid model list")
+        if not enabled:
+            continue
+        variant_ids = []
+        for variant in variants:
+            if not isinstance(variant, dict) or not isinstance(variant.get("id"), str):
+                raise RuntimeError("OpenCode returned an invalid model list")
+            variant_id = variant["id"]
+            if variant_id and variant_id not in variant_ids:
+                variant_ids.append(variant_id)
+        result.append(
+            {
+                "providerID": provider,
+                "modelID": model_id,
+                "variants": variant_ids,
+            }
+        )
+    return result
+
+
 def _append_query(url, query):
     separator = "&" if "?" in url else "?"
     return f"{url}{separator}{urllib.parse.urlencode(query)}"

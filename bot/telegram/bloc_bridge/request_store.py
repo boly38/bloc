@@ -108,6 +108,7 @@ def initialize():
                 session_id TEXT,
                 prompt_message_id TEXT,
                 intermediates_enabled INTEGER NOT NULL DEFAULT 0,
+                model TEXT,
                 detail TEXT,
                 created_at REAL NOT NULL,
                 updated_at REAL NOT NULL,
@@ -123,6 +124,8 @@ def initialize():
             connection.execute(
                 "ALTER TABLE requests ADD COLUMN intermediates_enabled INTEGER NOT NULL DEFAULT 0"
             )
+        if "model" not in columns:
+            connection.execute("ALTER TABLE requests ADD COLUMN model TEXT")
         connection.execute(
             "CREATE INDEX IF NOT EXISTS requests_chat_state ON requests(chat_id, state, created_at)"
         )
@@ -138,6 +141,7 @@ def create(
     state="acknowledging",
     detail=None,
     intermediates_enabled=False,
+    model=None,
 ):
     """Create one request for a Telegram update; return its row and whether it was new."""
     if state not in ALLOWED_TRANSITIONS:
@@ -148,8 +152,8 @@ def create(
         cursor = connection.execute(
             """
             INSERT OR IGNORE INTO requests
-                (reference, chat_id, update_id, state, detail, intermediates_enabled, created_at, updated_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                (reference, chat_id, update_id, state, detail, intermediates_enabled, model, created_at, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 reference,
@@ -158,6 +162,7 @@ def create(
                 state,
                 detail,
                 int(intermediates_enabled),
+                model,
                 now,
                 now,
             ),
@@ -211,6 +216,7 @@ def update(reference, **fields):
         "session_id",
         "prompt_message_id",
         "intermediates_enabled",
+        "model",
         "detail",
         "started_at",
         "completed_at",
@@ -243,6 +249,7 @@ def transition(reference, new_state, **fields):
         "session_id",
         "prompt_message_id",
         "intermediates_enabled",
+        "model",
         "detail",
         "started_at",
         "completed_at",

@@ -54,10 +54,16 @@ These steps apply to local BLOC. For Coolify or another remote deployment, see
    make restart
    ```
 
-Telegram requests use `OPENCODE_MODEL`, even if you select a different model in the TUI. Request
-cards report the provider and model from OpenCode response metadata when available. If OpenCode
-does not report the effective model, the card says so rather than assuming the configured value
-was used.
+Telegram requests use `OPENCODE_MODEL` by default. In an allowed Telegram chat, `/models` lists
+the models and variants currently returned by OpenCode, `/model` shows that chat's selection, and
+`/model <provider/model#variant>` selects an available model for subsequent requests in that chat.
+Use `/model reset` to return to `OPENCODE_MODEL` (or OpenCode's default when it is unset). The
+selection persists across bridge restarts and does not affect a request already submitted. The
+bridge fetches the current model list from OpenCode's documented
+[v2 `GET /api/model` endpoint](https://opencode.ai/v2/docs/api) for each listing or selection; this
+route is experimental in OpenCode. If the API is unavailable, the bridge reports an error instead
+of using stale results. Request cards identify the model selected for the request and report the
+effective provider/model from OpenCode response metadata when available.
 
 Provider credentials added through `/connect` are kept in the persistent `opencode-data` volume,
 not in `.env`. A restart keeps them; `make clean` deletes the volume and requires connecting

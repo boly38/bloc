@@ -53,6 +53,9 @@ For details, see [exchanges and shutdown](../../docs/diagrams/bloc_bridge-exchan
   OpenCode APIs; `/start`, `/help`, and unknown commands are handled locally.
 - `/intermediates on|off` is handled locally, defaults to off, and only changes subsequent
   requests. Persist the preference per chat and snapshot it in request metadata for recovery.
+- `/models` and `/model` are slash commands, never prompts. Fetch current models from OpenCode,
+  persist selection per chat, and snapshot it with each request so later changes do not affect
+  submitted work.
 - `/health` contacts Opper only when `TELEGRAM_HEALTH_OPPER_ENABLED=true`; this is a
   bridge-side reachability check, not proof of authentication or working inference.
 - Correlate assistant responses to the generated prompt message ID. SSE is optional

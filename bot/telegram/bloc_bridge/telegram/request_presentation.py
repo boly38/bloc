@@ -44,6 +44,7 @@ class RequestPresentation:
         self.reference = reference
         self.lock = threading.RLock()
         self.progress = "Request received."
+        self.selected_model = None
         self.effective_models = ()
         self.effective_model_complete = False
         self.status_entries = []
@@ -101,6 +102,24 @@ class RequestPresentation:
             if updated == (self.effective_models, self.effective_model_complete):
                 return False
             self.effective_models, self.effective_model_complete = updated
+            return True
+
+    def set_selected_model(self, model):
+        """Set the immutable model snapshot selected for this request, if valid."""
+        if model is not None:
+            base, separator, variant = model.partition("#") if isinstance(model, str) else ("", "", "")
+            provider, slash, model_id = base.partition("/")
+            if (
+                not slash
+                or not _MODEL_COMPONENT.fullmatch(provider)
+                or not _MODEL_COMPONENT.fullmatch(model_id)
+                or (separator and not _MODEL_COMPONENT.fullmatch(variant))
+            ):
+                model = None
+        with self.lock:
+            if self.final_text is not None or model == self.selected_model:
+                return False
+            self.selected_model = model
             return True
 
     def append_status(self, text):
@@ -458,16 +477,34 @@ class RequestPresentation:
                     else lines[0].removeprefix("🆔 `").removesuffix("`")
                 )
                 lines[0] = f"🆔 `{reference}`"
-                model_summary = self._effective_model_summary()
-                if model_summary is not None:
-                    lines.insert(1, f"🧠 *{model_summary}*")
+                summaries = [
+                    summary
+                    for summary in (
+                        self._selected_model_summary(),
+                        self._effective_model_summary(),
+                    )
+                    if summary is not None
+                ]
+                for summary in reversed(summaries):
+                    lines.insert(1, f"🧠 *{summary}*")
                 text = "\n".join(lines)
             return self._truncate(text), self._keyboard()
 
+    def _selected_model_summary(self):
+        return f"Selected model: {self.selected_model}" if self.selected_model else None
+
     def _effective_model_summary(self):
         if self.effective_models:
-            label = "Models" if len(self.effective_models) > 1 else "Model"
-            models = ", ".join(f"{provider}/{model}" for provider, model in self.effective_models)
+            selected = self.selected_model.partition("#")[0] if self.selected_model else None
+            effective = [
+                (provider, model)
+                for provider, model in self.effective_models
+                if f"{provider}/{model}" != selected
+            ]
+            if not effective:
+                return None
+            label = "Models" if len(effective) > 1 else "Model"
+            models = ", ".join(f"{provider}/{model}" for provider, model in effective)
             return f"{label}: {models}"
         if self.effective_model_complete:
             return "Effective model: not reported"
