@@ -467,7 +467,9 @@ class RequestPresentation:
     def _effective_model_summary(self):
         if self.effective_models:
             label = "Models" if len(self.effective_models) > 1 else "Model"
-            models = ", ".join(f"{provider}/{model}" for provider, model in self.effective_models)
+            models = ", ".join(
+                f"{provider}/{model}" for provider, model in self.effective_models
+            )
             return f"{label}: {models}"
         if self.effective_model_complete:
             return "Effective model: not reported"

@@ -26,6 +26,14 @@ The Telegram commands are:
   Costs are based on usage reported by OpenCode, not an estimate from provider prices, and
   are not account-wide totals. Replies include a cost line when OpenCode provides usage
   data.
+- `/models [filter]` lists chat models currently reported by OpenCode, including provider/model IDs
+  and available variants. The optional filter matches a case-insensitive substring in each full
+  provider/model reference. It queries OpenCode directly; an API failure is reported rather than
+  hidden behind a cached list.
+- `/model` shows this chat's selected model, `/model <provider/model#variant>` selects a currently
+  available model for subsequent requests, and `/model reset` returns to `OPENCODE_MODEL` or
+  OpenCode's default. The reset confirmation names the default model. Selections are per chat,
+  persist across bridge restarts, and do not change a request already submitted.
 - `/intermediates on|off` enables or disables delivery of intermediate user-facing assistant
   replies for subsequent requests in this chat. It is disabled by default; changing the setting
   does not affect a request that is already active.
@@ -67,11 +75,11 @@ The initial Telegram acknowledgement remains as a request card. It has status an
 buttons while the request is active. `/status` appends a timestamped entry to that card, and
 permission decisions and interactive questions appear there with letter aliases and action
 buttons. The card shows deterministic analysis/tool/test stages, observed partial cost, and time
-since OpenCode's last activity separately from the API heartbeat. It shows effective provider and
-model from correlated OpenCode response metadata when available; missing metadata is reported
+since OpenCode's last activity separately from the API heartbeat. It shows the effective provider
+and model from correlated OpenCode response metadata when available; missing metadata is reported
 rather than inferred from configuration. The first line contains 🆔 and the reference in
 monospace code formatting (plain text on formatting fallback). The model follows on its own
-italic line, prefixed with 🧠.
+italic line(s), prefixed with 🧠.
 
 When the request ends, the card is replaced with a compact summary: request reference, tools
 when used, then cost, status, and duration on one line. Tool names appear with `total (N)`,

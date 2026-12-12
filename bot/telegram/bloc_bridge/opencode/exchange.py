@@ -138,8 +138,10 @@ def _record_exchange_diagnostics(messages, response):
         cost_reporting.record_cost_diagnostics(entry["message"], {"index": index, "count": count})
 
 
-def _model_options(body):
-    configured_model, variant_separator, variant = MODEL.partition("#")
+def _model_options(body, model=None):
+    configured_model, variant_separator, variant = (MODEL if model is None else model).partition(
+        "#"
+    )
     provider, separator, model = configured_model.partition("/")
     if not separator:
         return
@@ -154,7 +156,7 @@ def _new_telegram_session_title():
     return f"Telegram {timestamp}__{uuid.uuid4().hex}"
 
 
-def answer(chat_id, prompt, sessions):
+def answer(chat_id, prompt, sessions, model=None):
     key = str(chat_id)
     session_id = sessions.get(key)
     if not session_id:
@@ -170,7 +172,7 @@ def answer(chat_id, prompt, sessions):
         print(f"OpenCode history read failed ({type(error).__name__}).", file=sys.stderr, flush=True)
 
     request_body = {"text": prompt}
-    _model_options(request_body)
+    _model_options(request_body, model)
     prompt_message_id = f"msg_{uuid.uuid4().hex}"
     opencode_api.submit_async(session_id, prompt_message_id, request_body, OPENCODE_STATUS_TIMEOUT_SECONDS)
     deadline = time.monotonic() + OPENCODE_REQUEST_MAX_DURATION_SECONDS
@@ -1030,6 +1032,7 @@ def answer_async(
     progress,
     intermediate_reply=None,
     model_update=None,
+    model=None,
 ):
     """Submit a prompt asynchronously and collect its correlated result."""
     chat_key = str(chat_id)
@@ -1056,7 +1059,7 @@ def answer_async(
         )
 
     request_body = {"text": prompt}
-    _model_options(request_body)
+    _model_options(request_body, model)
     prompt_message_id = f"msg_{uuid.uuid4().hex}"
     started_at = time.time()
     # Persist correlation before submission so recovery monitors instead of replaying the prompt.
@@ -1114,7 +1117,13 @@ def answer_async(
     return _format_async_result(session_id, correlated, previous_ids, reference)
 
 
-def resume_async_request(request, set_phase, progress, intermediate_reply=None, model_update=None):
+def resume_async_request(
+    request,
+    set_phase,
+    progress,
+    intermediate_reply=None,
+    model_update=None,
+):
     """Resume monitoring a submitted OpenCode prompt without resubmitting it."""
     session_id = request.get("session_id")
     prompt_message_id = request.get("prompt_message_id")
